@@ -228,7 +228,17 @@ if [ "$goversion" != "go1.23.12" ];then
 	echo  -e "\n\n\n ******************installing go ****************************"
 	sudo apt install wget -y
 	wget https://mirrors.aliyun.com/golang/go1.23.12.linux-arm64.tar.gz -O ~/go1.23.12.linux-arm64.tar.gz
-	cd ~ && tar -xf ~/go1.23.12.linux-arm64.tar.gz &&  sudo cp -a go/bin/* /usr/bin/
+	cd ~
+	rm -rf ~/go
+	# Ubuntu 26.04 的 GNU tar 回移了 CVE-2025-45582 修复，解压走 openat2，
+	# 在内核 <5.6 或被 seccomp 拦截的环境会报 ENOSYS；这种系统改用 Python tarfile
+	if { [ "$DISTRIB_ID" = "Ubuntu" ] || [ "$ID" = "ubuntu" ]; } &&
+	   { [ "$DISTRIB_RELEASE" = "26.04" ] || [ "$DISTRIB_RELEASE" = "2604" ] || [ "$VERSION_ID" = "26.04" ]; };then
+		python3 -m tarfile -e ~/go1.23.12.linux-arm64.tar.gz -C ~
+	else
+		tar -xf ~/go1.23.12.linux-arm64.tar.gz
+	fi
+	sudo cp -a go/bin/* /usr/bin/
 	sudo rm -rf /usr/local/go && sudo cp -a go /usr/local
 	sudo sed -i "/GOPATH/d" ~/.bashrc
 	sudo sed -i "/GOROOT/d" ~/.bashrc
