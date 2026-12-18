@@ -6,9 +6,15 @@ if [ -z $REPO_HOST_NAME ];then
 	REPO_HOST_NAME=gitee.com
 fi
 myname=`whoami`
-if [ "$myname" = "root" ];then
-	apt install sudo -y
-fi
+
+# root 下直接执行命令，非 root 下才真正调用 sudo
+function sudo() {
+	if [ "$myname" = "root" ];then
+		"$@"
+	else
+		command sudo "$@"
+	fi
+}
 if [ -n  "$1" ];then
     case "$1" in 
         ver=*)
