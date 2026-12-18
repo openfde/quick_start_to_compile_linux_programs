@@ -92,6 +92,12 @@ fi
 
 #gbinder-python
 echo -e "\n\n\n ******************Installing gbinder-python****************************"
+# Python 3.12+ 不再内置 distutils，需要 setuptools 兼容层；编译扩展还需要 Python 头文件
+if python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' 2>/dev/null; then
+       if ! dpkg -s python3-setuptools >/dev/null 2>&1 || ! dpkg -s python3-dev >/dev/null 2>&1;then
+               sudo apt install python3-setuptools python3-dev -y
+       fi
+fi
 if [  ! -e gbinder-python ];then
        sudo apt install python3-pip cython3 lxc curl ca-certificates -y
        git clone https://$REPO_HOST_NAME/openfde/gbinder-python.git
@@ -109,6 +115,10 @@ fi
 if [ $recompile -eq 1 ];then
        recompile=0
        cd gbinder-python
+       if python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' 2>/dev/null &&
+          grep -q "from distutils.core import" setup.py;then
+               sed -i "s/from distutils.core import/from setuptools import/" setup.py
+       fi
        sudo python3 setup.py build_ext --inplace --cython
        sudo python3 setup.py install
        sudo python3 setup.py sdist --cython
