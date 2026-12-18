@@ -136,6 +136,11 @@ fi
 
 #waydroid
 echo  -e "\n\n\n ******************Installing waydroid ****************************"
+if [ -n "$basever" ];then
+	waydroid_branch="fde_$basever"
+else
+	waydroid_branch="fde_14"
+fi
 if [  ! -e waydroid_waydroid ];then
 	sudo apt install python3-pip python3-pyinotify -y
 	mkdir -p /etc/udev/rules.d
@@ -143,7 +148,13 @@ if [  ! -e waydroid_waydroid ];then
 	recompile=1
 else
 	cd waydroid_waydroid
-	result=`isUpdated fde_14` 
+	if [ -n "$basever" ];then
+		set +e
+		git checkout -B "$waydroid_branch" "origin/$waydroid_branch"
+		set -e
+		recompile=1
+	fi
+	result=`isUpdated "$waydroid_branch"` 
 	echo -e "************************ waydroid is $result ************************"
 	if [ "$result" == "Need updated" ];then
 		recompile=1
@@ -154,6 +165,11 @@ fi
 if [ $recompile -eq 1 ];then
 	recompile=0
 	cd waydroid_waydroid
+	if [ -n "$basever" ];then
+		set +e
+		git checkout -B "$waydroid_branch" "origin/$waydroid_branch"
+		set -e
+	fi
 	if [ -n "$tag" ];then
 		set +e
 		git tag --list |grep $tag 
@@ -162,12 +178,6 @@ if [ $recompile -eq 1 ];then
 		fi
 		set -e
 	fi
-    if [ -n "$basever" ];then
-        set +e
-        #basever equal like 17 
-        git checkout origin/fde_$basever -b fde_$basever
-        set -e
-    fi
 	sudo make install
 	cd - 1>/dev/null
 fi
