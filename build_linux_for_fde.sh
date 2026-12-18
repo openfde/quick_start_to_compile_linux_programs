@@ -16,17 +16,20 @@ function sudo() {
 	fi
 }
 
-# 让第三方 makefile 在非 root 时才使用 sudo
-function adapt_makefile_sudo() {
-	local mf=$1
-	if [ ! -e "$mf" ];then
-		return
-	fi
-	if ! grep -q '^SUDO :=' "$mf";then
-		sed -i '1i SUDO := $(shell [ "$$(id -u)" = 0 ] || echo sudo)' "$mf"
-	fi
-	sed -i -E 's/^([[:space:]]*[@-]?)sudo[[:space:]]+/\1$(SUDO) /' "$mf"
-}
+# make 子进程不会继承 shell 函数，放一个 sudo 包装脚本到 PATH 最前面，
+# 这样所有子 makefile 里的 sudo 在 root 下都会直接执行命令
+REAL_SUDO=$(type -P sudo)
+SUDO_SHIM_DIR=$(mktemp -d)
+cat > "$SUDO_SHIM_DIR/sudo" <<EOF
+#!/bin/sh
+if [ "\$(id -u)" -eq 0 ];then
+	exec "\$@"
+fi
+exec "$REAL_SUDO" "\$@"
+EOF
+chmod +x "$SUDO_SHIM_DIR/sudo"
+export PATH="$SUDO_SHIM_DIR:$PATH"
+trap 'rm -rf "$SUDO_SHIM_DIR"' EXIT
 if [ -n  "$1" ];then
     case "$1" in 
         ver=*)
@@ -291,9 +294,6 @@ fi
 if [ $recompile -eq 1 ];then
 	recompile=0
 	cd fde_fs
-	for mf in makefile Makefile;do
-		adapt_makefile_sudo "$mf"
-	done
 	make
 	sudo make install
 	cd - 1>/dev/null 
@@ -392,9 +392,6 @@ fi
 if [ $recompile -eq 1 ];then
 	recompile=0
 	cd fde_ctrl
-	for mf in makefile Makefile;do
-		adapt_makefile_sudo "$mf"
-	done
 	make build
 	sudo make install
 	cd - 1>/dev/null
