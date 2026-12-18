@@ -316,7 +316,7 @@ if  [ "$DISTRIB_ID" = "Ubuntu" ] ;then
 				sudo apt install -y libeis-dev libei-dev libcolord-gtk4-dev libgnome-desktop-4-dev gobject-introspection python3-dbusmock 
 				git checkout 46.2_ubuntu
 			elif [ "$DISTRIB_CODENAME" = "resolute" ];then
-                sudo apt install -y libeis-dev  libei-dev libcolord-gtk4-dev libgnome-desktop-4-dev libdisplay-info-dev systemd-dev gobject-introspection libumockdev-dev python3-dbusmock  python3-argcomplete python3-docutils
+				sudo apt install -y libeis-dev  libei-dev libcolord-gtk4-dev libgnome-desktop-4-dev libdisplay-info-dev systemd-dev gobject-introspection libumockdev-dev python3-dbusmock  python3-argcomplete python3-docutils libdrm-dev libpipewire-0.3-dev xcvt
 				git checkout 50.1
 			fi
 		cd -  1>/dev/null
