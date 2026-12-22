@@ -109,8 +109,9 @@ fi
 echo -e "\n\n\n ******************Installing gbinder-python****************************"
 # Python 3.12+ 不再内置 distutils，需要 setuptools 兼容层；编译扩展还需要 Python 头文件
 if python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' 2>/dev/null; then
-       if ! dpkg -s python3-setuptools >/dev/null 2>&1 || ! dpkg -s python3-dev >/dev/null 2>&1;then
-               sudo apt install python3-setuptools python3-dev -y
+       if ! dpkg -s python3-setuptools >/dev/null 2>&1 || ! dpkg -s python3-dev >/dev/null 2>&1 ||
+          ! dpkg -s python3-pip >/dev/null 2>&1 || ! dpkg -s python3-wheel >/dev/null 2>&1;then
+               sudo apt install python3-setuptools python3-dev python3-pip python3-wheel -y
        fi
 fi
 if [  ! -e gbinder-python ];then
@@ -135,7 +136,16 @@ if [ $recompile -eq 1 ];then
                sed -i "s/from distutils.core import/from setuptools import/" setup.py
        fi
        sudo python3 setup.py build_ext --inplace --cython
-       sudo python3 setup.py install
+       # Ubuntu 26.04 (Python 3.14) 等 3.12+ 上 setup.py install 会装成 .egg 目录，
+       # .so 埋在 egg 子目录且不在 sys.path，导致 import gbinder 失败。
+       # 用 pip 以 wheel 方式安装，.so 直接落到 purelib 顶层，import gbinder 可直接用。
+       if python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' 2>/dev/null; then
+               # 清理历史 setup.py install 留下的 .egg，避免 mkdeb.sh 的 find 收集到 egg 内的 .so
+               sudo find /usr/local/lib /usr/lib -maxdepth 4 -type d -name "gbinder_python*.egg" -exec rm -rf {} + 2>/dev/null || true
+               sudo PIP_BREAK_SYSTEM_PACKAGES=1 pip3 install --force-reinstall --no-build-isolation .
+       else
+               sudo python3 setup.py install
+       fi
        sudo python3 setup.py sdist --cython
        cd - 1>/dev/null
 fi
