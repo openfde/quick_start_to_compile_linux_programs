@@ -6,9 +6,30 @@ if [ -z $REPO_HOST_NAME ];then
 	REPO_HOST_NAME=gitee.com
 fi
 myname=`whoami`
-if [ "$myname" = "root" ];then
-	apt install sudo -y
+
+# root 下直接执行命令，非 root 下才真正调用 sudo
+function sudo() {
+	if [ "$myname" = "root" ];then
+		"$@"
+	else
+		command sudo "$@"
+	fi
+}
+
+# make 子进程不会继承 shell 函数，放一个 sudo 包装脚本到 PATH 最前面，
+# 这样所有子 makefile 里的 sudo 在 root 下都会直接执行命令
+REAL_SUDO=$(type -P sudo)
+SUDO_SHIM_DIR=$(mktemp -d)
+cat > "$SUDO_SHIM_DIR/sudo" <<EOF
+#!/bin/sh
+if [ "\$(id -u)" -eq 0 ];then
+	exec "\$@"
 fi
+exec "$REAL_SUDO" "\$@"
+EOF
+chmod +x "$SUDO_SHIM_DIR/sudo"
+export PATH="$SUDO_SHIM_DIR:$PATH"
+trap 'rm -rf "$SUDO_SHIM_DIR"' EXIT
 if [ -n  "$1" ];then
     case "$1" in 
         ver=*)
@@ -86,6 +107,13 @@ fi
 
 #gbinder-python
 echo -e "\n\n\n ******************Installing gbinder-python****************************"
+# Python 3.12+ 不再内置 distutils，需要 setuptools 兼容层；编译扩展还需要 Python 头文件
+if python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' 2>/dev/null; then
+       if ! dpkg -s python3-setuptools >/dev/null 2>&1 || ! dpkg -s python3-dev >/dev/null 2>&1 ||
+          ! dpkg -s python3-pip >/dev/null 2>&1 || ! dpkg -s python3-wheel >/dev/null 2>&1;then
+               sudo apt install python3-setuptools python3-dev python3-pip python3-wheel -y
+       fi
+fi
 if [  ! -e gbinder-python ];then
        sudo apt install python3-pip cython3 lxc curl ca-certificates -y
        git clone https://$REPO_HOST_NAME/openfde/gbinder-python.git
@@ -103,8 +131,21 @@ fi
 if [ $recompile -eq 1 ];then
        recompile=0
        cd gbinder-python
+       if python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' 2>/dev/null &&
+          grep -q "from distutils.core import" setup.py;then
+               sed -i "s/from distutils.core import/from setuptools import/" setup.py
+       fi
        sudo python3 setup.py build_ext --inplace --cython
-       sudo python3 setup.py install
+       # Ubuntu 26.04 (Python 3.14) 等 3.12+ 上 setup.py install 会装成 .egg 目录，
+       # .so 埋在 egg 子目录且不在 sys.path，导致 import gbinder 失败。
+       # 用 pip 以 wheel 方式安装，.so 直接落到 purelib 顶层，import gbinder 可直接用。
+       if python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' 2>/dev/null; then
+               # 清理历史 setup.py install 留下的 .egg，避免 mkdeb.sh 的 find 收集到 egg 内的 .so
+               sudo find /usr/local/lib /usr/lib -maxdepth 4 -type d -name "gbinder_python*.egg" -exec rm -rf {} + 2>/dev/null || true
+               sudo PIP_BREAK_SYSTEM_PACKAGES=1 pip3 install --force-reinstall --no-build-isolation .
+       else
+               sudo python3 setup.py install
+       fi
        sudo python3 setup.py sdist --cython
        cd - 1>/dev/null
 fi
@@ -120,6 +161,11 @@ fi
 
 #waydroid
 echo  -e "\n\n\n ******************Installing waydroid ****************************"
+if [ -n "$basever" ];then
+	waydroid_branch="fde_$basever"
+else
+	waydroid_branch="fde_14"
+fi
 if [  ! -e waydroid_waydroid ];then
 	sudo apt install python3-pip python3-pyinotify -y
 	mkdir -p /etc/udev/rules.d
@@ -127,7 +173,13 @@ if [  ! -e waydroid_waydroid ];then
 	recompile=1
 else
 	cd waydroid_waydroid
-	result=`isUpdated fde_14` 
+	if [ -n "$basever" ];then
+		set +e
+		git checkout -B "$waydroid_branch" "origin/$waydroid_branch"
+		set -e
+		recompile=1
+	fi
+	result=`isUpdated "$waydroid_branch"` 
 	echo -e "************************ waydroid is $result ************************"
 	if [ "$result" == "Need updated" ];then
 		recompile=1
@@ -138,6 +190,11 @@ fi
 if [ $recompile -eq 1 ];then
 	recompile=0
 	cd waydroid_waydroid
+	if [ -n "$basever" ];then
+		set +e
+		git checkout -B "$waydroid_branch" "origin/$waydroid_branch"
+		set -e
+	fi
 	if [ -n "$tag" ];then
 		set +e
 		git tag --list |grep $tag 
@@ -146,12 +203,6 @@ if [ $recompile -eq 1 ];then
 		fi
 		set -e
 	fi
-    if [ -n "$basever" ];then
-        set +e
-        #basever equal like 17 
-        git checkout origin/fde_$basever -b fde_$basever
-        set -e
-    fi
 	sudo make install
 	cd - 1>/dev/null
 fi
@@ -211,8 +262,21 @@ fi
 if [ "$goversion" != "go1.23.12" ];then
 	echo  -e "\n\n\n ******************installing go ****************************"
 	sudo apt install wget -y
-	wget https://mirrors.aliyun.com/golang/go1.23.12.linux-arm64.tar.gz -O ~/go1.23.12.linux-arm64.tar.gz
-	cd ~ && tar -xf ~/go1.23.12.linux-arm64.tar.gz &&  sudo cp -a go/bin/* /usr/bin/
+	GO_ARCHIVE=~/go1.23.12.linux-arm64.tar.gz
+	if [ ! -e "$GO_ARCHIVE" ];then
+		wget https://mirrors.aliyun.com/golang/go1.23.12.linux-arm64.tar.gz -O "$GO_ARCHIVE"
+	fi
+	cd ~
+	rm -rf ~/go
+	# Ubuntu 26.04 的 GNU tar 回移了 CVE-2025-45582 修复，解压走 openat2，
+	# 在内核 <5.6 或被 seccomp 拦截的环境会报 ENOSYS；这种系统改用 Python tarfile
+	if { [ "$DISTRIB_ID" = "Ubuntu" ] || [ "$ID" = "ubuntu" ]; } &&
+	   { [ "$DISTRIB_RELEASE" = "26.04" ] || [ "$DISTRIB_RELEASE" = "2604" ] || [ "$VERSION_ID" = "26.04" ]; };then
+		python3 -m tarfile -e ~/go1.23.12.linux-arm64.tar.gz "$HOME"
+	else
+		tar -xf ~/go1.23.12.linux-arm64.tar.gz
+	fi
+	sudo cp -a go/bin/* /usr/bin/
 	sudo rm -rf /usr/local/go && sudo cp -a go /usr/local
 	sudo sed -i "/GOPATH/d" ~/.bashrc
 	sudo sed -i "/GOROOT/d" ~/.bashrc
@@ -262,7 +326,7 @@ if  [ "$DISTRIB_ID" = "Ubuntu" ] ;then
 				sudo apt install -y libeis-dev libei-dev libcolord-gtk4-dev libgnome-desktop-4-dev gobject-introspection python3-dbusmock 
 				git checkout 46.2_ubuntu
 			elif [ "$DISTRIB_CODENAME" = "resolute" ];then
-                sudo apt install -y libeis-dev  libei-dev libcolord-gtk4-dev libgnome-desktop-4-dev libdisplay-info-dev systemd-dev gobject-introspection libmockdev-dev python3-dbusmock  python3-argcomplete python3-docutils
+				sudo apt install -y libeis-dev  libei-dev libcolord-gtk4-dev libgnome-desktop-4-dev libdisplay-info-dev systemd-dev gobject-introspection libumockdev-dev python3-dbusmock  python3-argcomplete python3-docutils libdrm-dev libpipewire-0.3-dev xcvt
 				git checkout 50.1
 			fi
 		cd -  1>/dev/null
