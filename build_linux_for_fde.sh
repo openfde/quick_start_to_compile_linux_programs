@@ -142,7 +142,7 @@ if [ $recompile -eq 1 ];then
        if python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' 2>/dev/null; then
                # 清理历史 setup.py install 留下的 .egg，避免 mkdeb.sh 的 find 收集到 egg 内的 .so
                sudo find /usr/local/lib /usr/lib -maxdepth 4 -type d -name "gbinder_python*.egg" -exec rm -rf {} + 2>/dev/null || true
-               sudo PIP_BREAK_SYSTEM_PACKAGES=1 pip3 install --force-reinstall --no-build-isolation .
+               sudo env PIP_BREAK_SYSTEM_PACKAGES=1 pip3 install --force-reinstall --no-build-isolation .
        else
                sudo python3 setup.py install
        fi
