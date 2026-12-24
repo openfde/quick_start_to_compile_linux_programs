@@ -208,7 +208,7 @@ if [ $recompile -eq 1 ];then
 fi
 
 #fde_renderer the daemon of emugl on host linux
-if [ "$DISTRIB_ID" = "Ubuntu" -a "$DISTRIB_CODENAME" = "resolute" ] ;then
+if [ "$DISTRIB_ID" = "Ubuntu" -a "$DISTRIB_CODENAME" = "resolute" ] || [ "$basever" = "17" ] ;then
     echo -e "\n\n\n************************ not to Install fde_emugl ************************"
 else
     echo -e "\n\n\n************************ Installing fde_emugl ************************"
